@@ -1,5 +1,7 @@
 # Spec delta: transport-soft
 
+## Purpose
+
 This change ADDS the new capability `transport-soft`: an in-process virtual
 CTAP2 authenticator used as the CI harness for the fidoh client library.
 
@@ -65,8 +67,7 @@ a method on the concrete soft-token type and SHALL NOT be part of the
 client-facing `Device`/client API surface. Each invocation SHALL mint a fresh
 ES256 (ECDSA P-256) keypair, generate a new credential ID, and persist a
 credential source record (WebAuthn L2 §5.2: type public-key, private key,
-rpId, userHandle) in the credential store. The response SHALL include
-attested credential data (fmt `none`, WebAuthn L2 §8.7).
+rpId, userHandle) in the credential store.
 
 #### Scenario: Minting a test credential
 
@@ -75,6 +76,8 @@ attested credential data (fmt `none`, WebAuthn L2 §8.7).
 - **THEN** a credential source record is stored, and the response contains
   attested credential data embedding the new credential ID and a COSE ES256
   public key
+- **THEN** The response SHALL include attested credential data (fmt `none`,
+  WebAuthn L2 §8.7).
 
 #### Scenario: Not exposed via client API
 
@@ -164,11 +167,8 @@ presence (UP) and user verification (UV): `auto-approve` (requirement
 satisfied immediately), `always-fail` (command fails with
 `CTAP2_ERR_OPERATION_DENIED`, 0x27), and `require-explicit-poke` (command
 pends until harness code calls the poke method). The default for both UP and
-UV SHALL be `auto-approve`. In `require-explicit-poke` mode the pending wait
-SHALL be bounded solely by the caller's ceremony deadline; if the deadline
-expires before a poke, the wait SHALL terminate and the command SHALL fail
-with a typed timeout. The flags byte SHALL reflect the actual UP/UV outcome
-of each command.
+UV SHALL be `auto-approve`. The flags byte SHALL reflect the actual UP/UV
+outcome of each command.
 
 #### Scenario: Auto-approve sets flags
 
@@ -195,19 +195,14 @@ of each command.
 - **THEN** the pending wait terminates at the deadline and the command fails
   with a typed timeout error; the wait is bounded by the caller deadline and
   by no other timer
+- **THEN** In `require-explicit-poke` mode the pending wait SHALL be bounded
+  solely by the caller's ceremony deadline; if the deadline expires before a
+  poke, the wait SHALL terminate and the command SHALL fail with a typed
+  timeout.
 
 ### Requirement: Error injection knobs
 
-The software token SHALL expose configuration knobs that apply to the next
-command (or a configured command type): (a) return an arbitrary CTAP status
-code (CTAP2.1 §8.2 values) instead of a normal response; (b) emit a
-configurable sequence of keepalive events (each carrying a status byte) with
-configurable inter-event spacing before the final response; (c) delay the
-final response beyond the caller-provided deadline, bounded by a hard cap of
-deadline + 60 seconds; (d) return a validly signed assertion for a
-credential ID different from the requested one (wrong-credential-id), to
-test client-side credential ID verification. Knobs SHALL reset after firing
-unless configured as persistent.
+Knobs SHALL reset after firing unless configured as persistent.
 
 #### Scenario: Arbitrary status code injection
 
@@ -215,6 +210,15 @@ unless configured as persistent.
   for the next getAssertion and the client issues getAssertion
 - **THEN** the client observes exactly that status code and maps it to its
   typed error
+- **THEN** The software token SHALL expose configuration knobs that apply to
+  the next command (or a configured command type): (a) return an arbitrary
+  CTAP status code (CTAP2.1 §8.2 values) instead of a normal response; (b)
+  emit a configurable sequence of keepalive events (each carrying a status
+  byte) with configurable inter-event spacing before the final response; (c)
+  delay the final response beyond the caller-provided deadline, bounded by a
+  hard cap of deadline + 60 seconds; (d) return a validly signed assertion
+  for a credential ID different from the requested one
+  (wrong-credential-id), to test client-side credential ID verification.
 
 #### Scenario: Keepalive sequence before response
 
