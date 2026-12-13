@@ -132,12 +132,18 @@ mod tests {
     // The production root composes back to the untouched absolute
     // path: `FsSysfs::system()` must see `/sys/class/hidraw` (a
     // double-prefix regression reads /sys/sys/... and fails as
-    // ENOENT). The dir exists on every Linux we target — the kernel
-    // registers the class even with zero devices, so GitHub runners
-    // have it EMPTY; listing parity is therefore only asserted where
-    // raw std::fs actually shows entries (real dev machines).
+    // ENOENT). The kernel registers the class once the hidraw module
+    // is loaded: a host that never loaded it has no such directory,
+    // and the regression is indistinguishable from that absence, so
+    // nothing is asserted there (the fixture test above pins
+    // composition). Where the class exists it is EMPTY on most CI
+    // runners; listing parity is therefore only asserted where raw
+    // std::fs actually shows entries (real dev machines).
     #[test]
     fn fs_sysfs_production_root_reads_real_class_dir() {
+        if !std::path::Path::new("/sys/class/hidraw").is_dir() {
+            return; // host without the hidraw class loaded: nothing to pin
+        }
         let reader = FsSysfs::system();
         reader
             .read_dir("/sys/class/hidraw")
