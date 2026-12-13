@@ -1,5 +1,7 @@
 # core-model Specification
 
+## Purpose
+
 Core CTAP2 data model: canonical CBOR encoding rules, command/response
 structures for authenticatorGetInfo and authenticatorGetAssertion, the
 status code space, PIN/UV auth parameter shapes, and the COSE ES256 key
@@ -12,17 +14,6 @@ representation. All protocol claims cite the governing standard section.
 The library SHALL serialize every CTAP2 message in the CTAP2 canonical
 CBOR encoding form defined by CTAP2.1 §8, with these properties:
 
-| Rule | Requirement | Source |
-|---|---|---|
-| Integer minimality | Integers MUST be encoded as small as possible: 0–23 and −1–−24 in the same byte as the major type; 24–255 and −25–−256 with one uint8; 256–65535 and −257–−65536 with one uint16; 65536–4294967295 and −65537–−4294967296 with one uint32. | CTAP2.1 §8 |
-| Length minimality | The expression of lengths in major types 2–5 MUST be as short as possible, following the integer rule. | CTAP2.1 §8 |
-| Definite length only | Indefinite-length items MUST be made into definite-length items; no indefinite-length item may appear in an encoded message. | CTAP2.1 §8 |
-| No tags | Tags as defined in RFC 8949 §2.4 MUST NOT be present. | CTAP2.1 §8 |
-| Sorted map keys | Keys in every map MUST be sorted lowest to highest: lower major type first; then shorter encoded key first; then lower byte-wise lexical order. | CTAP2.1 §8 |
-| No duplicate map keys | Encoders MUST NOT emit duplicate map keys. | CTAP2.1 §8 |
-| Nesting depth | No more than 4 levels of nested CBOR maps/arrays in any message. | CTAP2.1 §8 |
-| Floats | Floating-point representations are not changed by canonicalization; bit-width is part of the value's meaning. (No v1-scope message uses floats; see design.md Q1.) | CTAP2.1 §8 |
-
 #### Scenario: Encoding a getInfo request map with multiple keys
 
 - WHEN the library encodes a CBOR map containing an unsigned-integer key
@@ -33,6 +24,17 @@ CBOR encoding form defined by CTAP2.1 §8, with these properties:
   encoding
 - AND the output contains no tags, no indefinite-length items, and no
   duplicate keys
+
+| Rule | Requirement | Source |
+|---|---|---|
+| Integer minimality | Integers MUST be encoded as small as possible: 0–23 and −1–−24 in the same byte as the major type; 24–255 and −25–−256 with one uint8; 256–65535 and −257–−65536 with one uint16; 65536–4294967295 and −65537–−4294967296 with one uint32. | CTAP2.1 §8 |
+| Length minimality | The expression of lengths in major types 2–5 MUST be as short as possible, following the integer rule. | CTAP2.1 §8 |
+| Definite length only | Indefinite-length items MUST be made into definite-length items; no indefinite-length item may appear in an encoded message. | CTAP2.1 §8 |
+| No tags | Tags as defined in RFC 8949 §2.4 MUST NOT be present. | CTAP2.1 §8 |
+| Sorted map keys | Keys in every map MUST be sorted lowest to highest: lower major type first; then shorter encoded key first; then lower byte-wise lexical order. | CTAP2.1 §8 |
+| No duplicate map keys | Encoders MUST NOT emit duplicate map keys. | CTAP2.1 §8 |
+| Nesting depth | No more than 4 levels of nested CBOR maps/arrays in any message. | CTAP2.1 §8 |
+| Floats | Floating-point representations are not changed by canonicalization; bit-width is part of the value's meaning. (No v1-scope message uses floats; see design.md Q1.) | CTAP2.1 §8 |
 
 #### Scenario: Encoding a nested structure at the depth limit
 
@@ -46,21 +48,6 @@ CBOR encoding form defined by CTAP2.1 §8, with these properties:
 
 The library SHALL provide two decode postures over CTAP2.1 §8:
 
-1. **Strict decode (default)** — the decoder SHALL reject, with a typed
-   error: non-minimally encoded integers or lengths; indefinite-length
-   items; CBOR tags (RFC 8949 §2.4); unsorted map keys; duplicate map
-   keys; nesting beyond 4 levels; and any structurally invalid CBOR.
-   This implements CTAP2.1 §8's "All decoders SHOULD reject CBOR that is
-   not validly encoded in the CTAP2 canonical CBOR encoding form and
-   SHOULD reject messages with duplicate map keys."
-2. **Tolerant decode (opt-in, test/probing only)** — the decoder SHALL
-   accept non-canonical encodings (non-minimal integers/lengths,
-   unsorted keys) but SHALL still reject structurally invalid CBOR,
-   duplicate map keys, indefinite-length items that cannot be resolved
-   to definite form, and nesting beyond 4 levels. Tolerant decode
-   changes encoding-form strictness only; semantic validation (required
-   members, member types) is identical in both postures.
-
 #### Scenario: Strict decode rejects a non-canonical response
 
 - WHEN an authenticator response encodes the integer 200 with a uint16
@@ -68,6 +55,21 @@ The library SHALL provide two decode postures over CTAP2.1 §8:
 - THEN strict decode fails with a typed `NonCanonicalEncoding` error
 - AND the same bytes decode successfully under tolerant decode with the
   same semantic value 200
+
+1. **Strict decode (default)** — the decoder SHALL reject, with a typed
+error: non-minimally encoded integers or lengths; indefinite-length
+items; CBOR tags (RFC 8949 §2.4); unsorted map keys; duplicate map
+keys; nesting beyond 4 levels; and any structurally invalid CBOR.
+This implements CTAP2.1 §8's "All decoders SHOULD reject CBOR that is
+not validly encoded in the CTAP2 canonical CBOR encoding form and
+SHOULD reject messages with duplicate map keys."
+2. **Tolerant decode (opt-in, test/probing only)** — the decoder SHALL
+accept non-canonical encodings (non-minimal integers/lengths,
+unsorted keys) but SHALL still reject structurally invalid CBOR,
+duplicate map keys, indefinite-length items that cannot be resolved
+to definite form, and nesting beyond 4 levels. Tolerant decode
+changes encoding-form strictness only; semantic validation (required
+members, member types) is identical in both postures.
 
 #### Scenario: Strict decode rejects duplicate map keys
 
@@ -116,6 +118,15 @@ with exactly the members, CBOR keys, types, and optionality below.
 The model SHALL preserve optionality exactly as the specification states
 it, including members v1 never sends or consumes.
 
+#### Scenario: Minimal getInfo response decodes
+
+- WHEN an authenticatorGetInfo response contains only `versions`
+  (0x01) and `aaguid` (0x03)
+- THEN decoding succeeds because all other members are Optional
+  (CTAP2.1 §6.4)
+- AND the model reports absent optional members as absent, not as
+  defaults
+
 | Key | Member | CBOR type | Required? | Notes (CTAP2.1 §6.4) |
 |---|---|---|---|---|
 | 0x01 | versions | Array of strings | Required | e.g. "FIDO_2_1", "FIDO_2_0", "FIDO_2_1_PRE", "U2F_V2" |
@@ -140,15 +151,6 @@ it, including members v1 never sends or consumes.
 | 0x14 | remainingDiscoverableCredentials | Unsigned integer | Optional | |
 | 0x15 | vendorPrototypeConfigCommands | Array of unsigned integers | Optional | May be empty |
 
-#### Scenario: Minimal getInfo response decodes
-
-- WHEN an authenticatorGetInfo response contains only `versions`
-  (0x01) and `aaguid` (0x03)
-- THEN decoding succeeds because all other members are Optional
-  (CTAP2.1 §6.4)
-- AND the model reports absent optional members as absent, not as
-  defaults
-
 #### Scenario: getInfo response missing a required member
 
 - WHEN an authenticatorGetInfo response lacks `aaguid` (0x03)
@@ -156,6 +158,16 @@ it, including members v1 never sends or consumes.
   because `aaguid` is Required (CTAP2.1 §6.4)
 
 ### Requirement: authenticatorGetInfo option IDs
+
+An option ID absent from the map SHALL be
+reported with its specification default. Unknown option-ID strings SHALL
+be ignored per the unknown-map-key rule (CTAP2.1 §8).
+
+#### Scenario: Absent option ID yields its specification default
+
+- WHEN a getInfo `options` map contains `rk: true` but no `up` entry
+- THEN the model reports `rk` as true and `up` as its default true
+  (CTAP2.1 §6.4 option defaults)
 
 The library SHALL model the `options` (0x04) member of the
 authenticatorGetInfo response as a map from option-ID string to boolean,
@@ -168,15 +180,7 @@ recognizing the option IDs defined by CTAP2.1 §6.4 with their defaults:
 supported), `authnrCfg` (not supported), `uvAcfg` (not supported),
 `credMgmt` (not supported), `credentialMgmtPreview` (not supported),
 `setMinPINLength` (not supported), `makeCredUvNotRqd` (false),
-`alwaysUv` (not supported). An option ID absent from the map SHALL be
-reported with its specification default. Unknown option-ID strings SHALL
-be ignored per the unknown-map-key rule (CTAP2.1 §8).
-
-#### Scenario: Absent option ID yields its specification default
-
-- WHEN a getInfo `options` map contains `rk: true` but no `up` entry
-- THEN the model reports `rk` as true and `up` as its default true
-  (CTAP2.1 §6.4 option defaults)
+`alwaysUv` (not supported).
 
 #### Scenario: Unknown option ID is ignored
 
@@ -194,6 +198,12 @@ be omitted instead (CTAP2.1 §6.2). The request MUST NOT include both
 `options.uv` and `pinUvAuthParam` in the same message, and MUST NOT
 include the `rk` option key (CTAP2.1 §6.2).
 
+#### Scenario: Minimal getAssertion request encodes
+
+- WHEN the caller supplies only `rpId` and `clientDataHash`
+- THEN the request encodes with exactly keys 0x01 and 0x02 in canonical
+  order (CTAP2.1 §6.2, §8)
+
 | Key | Parameter | CBOR type | Required? | Notes (CTAP2.1 §6.2) |
 |---|---|---|---|---|
 | 0x01 | rpId | String | Required | Relying party identifier (WebAuthn) |
@@ -203,12 +213,6 @@ include the `rk` option key (CTAP2.1 §6.2).
 | 0x05 | options | Map of authenticator options | Optional | Keys: `up` (bool, default true), `uv` (bool, default false, deprecated in CTAP2.1) |
 | 0x06 | pinUvAuthParam | Byte string | Optional | `authenticate(pinUvAuthToken, clientDataHash)` |
 | 0x07 | pinUvAuthProtocol | Unsigned integer | Optional | Selected PIN/UV protocol version |
-
-#### Scenario: Minimal getAssertion request encodes
-
-- WHEN the caller supplies only `rpId` and `clientDataHash`
-- THEN the request encodes with exactly keys 0x01 and 0x02 in canonical
-  order (CTAP2.1 §6.2, §8)
 
 #### Scenario: Empty allowList is omitted, not sent
 
@@ -231,6 +235,13 @@ The library SHALL model the authenticatorGetAssertion response
 optionality below. `credential`, `authData`, and `signature` are
 Required; all other members are Optional.
 
+#### Scenario: Minimal getAssertion response decodes
+
+- WHEN a response contains only `credential` (0x01), `authData` (0x02),
+  and `signature` (0x03)
+- THEN decoding succeeds; `numberOfCredentials` is reported as its
+  default 1 and `userSelected` as its default false (CTAP2.1 §6.2)
+
 | Key | Member | CBOR type | Required? | Notes (CTAP2.1 §6.2) |
 |---|---|---|---|---|
 | 0x01 | credential | PublicKeyCredentialDescriptor | Required | Credential identifier used |
@@ -240,13 +251,6 @@ Required; all other members are Optional.
 | 0x05 | numberOfCredentials | Integer | Optional | Defaults to 1; required when multiple credentials found and no display or UV/UP flags false |
 | 0x06 | userSelected | Boolean | Optional | Defaults to false; MUST NOT be present when allowList was given, when numberOfCredentials > 1, or in getNextAssertion responses |
 | 0x07 | largeBlobKey | Byte string | Optional | Present only if the credential has an associated largeBlobKey |
-
-#### Scenario: Minimal getAssertion response decodes
-
-- WHEN a response contains only `credential` (0x01), `authData` (0x02),
-  and `signature` (0x03)
-- THEN decoding succeeds; `numberOfCredentials` is reported as its
-  default 1 and `userSelected` as its default false (CTAP2.1 §6.2)
 
 #### Scenario: Response missing a required member fails
 
@@ -269,7 +273,15 @@ a distinct named variant, and every other value in 0x00–0xFF maps to a
 typed unknown-code catch-all carrying the raw byte. Per CTAP2.1 §8.2,
 values 0x00–0xDF are spec-reserved, 0xE0–0xEF are extension-specific,
 0xF0–0xFF are vendor-specific, and vendor/unknown codes SHALL be treated
-as any other unknown error. The enumeration is Rust-enum-ready as:
+as any other unknown error.
+
+#### Scenario: Named code maps to its variant
+
+- WHEN an authenticator returns status byte 0x2E
+- THEN the library reports the typed `CTAP2_ERR_NO_CREDENTIALS` variant
+  with the meaning "No valid credentials provided" (CTAP2.1 §8.2)
+
+The enumeration is Rust-enum-ready as:
 
 | Code | Name | Meaning (CTAP2.1 §8.2) |
 |---|---|---|
@@ -326,12 +338,6 @@ as any other unknown error. The enumeration is Rust-enum-ready as:
 | 0xF0 | CTAP2_ERR_VENDOR_FIRST | Vendor-specific range start |
 | 0xFF | CTAP2_ERR_VENDOR_LAST | Vendor-specific range end |
 
-#### Scenario: Named code maps to its variant
-
-- WHEN an authenticator returns status byte 0x2E
-- THEN the library reports the typed `CTAP2_ERR_NO_CREDENTIALS` variant
-  with the meaning "No valid credentials provided" (CTAP2.1 §8.2)
-
 #### Scenario: Vendor-range code maps to the unknown catch-all
 
 - WHEN an authenticator returns a status byte in 0xF0–0xFF other than a
@@ -352,14 +358,6 @@ CTAP2.1 §6.2 and §6.5.5:
   value 2 denotes PIN/UV Auth Protocol Two (CTAP2.1 §6.5.7). The value
   MUST be one the authenticator supports, as reported by the getInfo
   `pinUvAuthProtocols` (0x06) member (CTAP2.1 §6.5.5).
-- `pinUvAuthParam`: byte string carrying the output of the abstract
-  `authenticate(key, message)` operation (CTAP2.1 §6.5.4); in
-  authenticatorGetAssertion it is `authenticate(pinUvAuthToken,
-  clientDataHash)` (CTAP2.1 §6.2).
-
-The clientPIN protocol itself — key agreement, shared-secret derivation,
-pinUvAuthToken lifecycle, retries — is OUT of scope for this spec
-(named non-goal in config.yaml); only the wire shapes are modeled.
 
 #### Scenario: getAssertion request carries both PIN/UV parameters
 
@@ -367,6 +365,15 @@ pinUvAuthToken lifecycle, retries — is OUT of scope for this spec
   string and `pinUvAuthProtocol` (0x07) as the unsigned integer 2
 - THEN the model accepts both as typed values (byte string, protocol
   selector = Protocol Two per CTAP2.1 §6.5.7)
+
+- `pinUvAuthParam`: byte string carrying the output of the abstract
+`authenticate(key, message)` operation (CTAP2.1 §6.5.4); in
+authenticatorGetAssertion it is `authenticate(pinUvAuthToken,
+clientDataHash)` (CTAP2.1 §6.2).
+
+The clientPIN protocol itself — key agreement, shared-secret derivation,
+pinUvAuthToken lifecycle, retries — is OUT of scope for this spec
+(named non-goal in config.yaml); only the wire shapes are modeled.
 
 #### Scenario: pinUvAuthProtocol present without authenticator support is rejected at the ceremony layer
 
@@ -377,18 +384,6 @@ pinUvAuthToken lifecycle, retries — is OUT of scope for this spec
   authenticator (CTAP2.1 §6.5.5)
 
 ### Requirement: COSE ES256 key representation
-
-The library SHALL model COSE_Key structures for ES256 as used by CTAP2
-(e.g. getInfo `algorithms`, clientPIN `keyAgreement`, credential public
-keys) with the parameter labels and values of RFC 9053 §7 and §7.1.1:
-
-| Name | Label | CBOR type | Value for ES256 | Source |
-|---|---|---|---|---|
-| kty | 1 | int | 2 (EC2 — elliptic curve keys with x- and y-coordinate pair) | RFC 9053 §7, Table 17 |
-| alg | 3 | int | −7 (ES256 — ECDSA with SHA-256) | RFC 9053 §2.1 (COSE algorithm registry value) |
-| crv | −1 | int | 1 (P-256, a.k.a. secp256r1) | RFC 9053 §7.1, Table 18 |
-| x | −2 | bstr | x-coordinate; leading-zero octets MUST be preserved | RFC 9053 §7.1.1 |
-| y | −3 | bstr | y-coordinate; leading-zero octets MUST be preserved | RFC 9053 §7.1.1 |
 
 For public keys, `crv`, `x`, and `y` SHALL be REQUIRED (RFC 9053
 §7.1.1). The library SHALL reject a key whose curve and key type are
@@ -402,6 +397,18 @@ and the key type are consistent and reject a key if they are not."
   (label −3)
 - THEN the model decodes it as an ES256 P-256 public key (RFC 9053
   §7.1.1)
+
+The library SHALL model COSE_Key structures for ES256 as used by CTAP2
+(e.g. getInfo `algorithms`, clientPIN `keyAgreement`, credential public
+keys) with the parameter labels and values of RFC 9053 §7 and §7.1.1:
+
+| Name | Label | CBOR type | Value for ES256 | Source |
+|---|---|---|---|---|
+| kty | 1 | int | 2 (EC2 — elliptic curve keys with x- and y-coordinate pair) | RFC 9053 §7, Table 17 |
+| alg | 3 | int | −7 (ES256 — ECDSA with SHA-256) | RFC 9053 §2.1 (COSE algorithm registry value) |
+| crv | −1 | int | 1 (P-256, a.k.a. secp256r1) | RFC 9053 §7.1, Table 18 |
+| x | −2 | bstr | x-coordinate; leading-zero octets MUST be preserved | RFC 9053 §7.1.1 |
+| y | −3 | bstr | y-coordinate; leading-zero octets MUST be preserved | RFC 9053 §7.1.1 |
 
 #### Scenario: Inconsistent curve and key type rejected
 
