@@ -397,3 +397,48 @@ That is the bug being fixed (the directive's motivating case).
   does NOT spend an extra round-trip on getPINRetries implicitly (the
   caller can via the public API); a second probe would burn budget and
   touch the device again post-failure.
+
+## Preamble notes: ceremony
+
+Orchestration of the authenticatorGetAssertion ceremony: transport
+discovery, deterministic device selection, the CTAP2.1 §6.2 exchange,
+multi-assertion draining per CTAP2.1 §6.3, and the ceremony-layer error
+taxonomy. Built on async-core's `Transport`/`Device`/`Ceremony`/`Sleep`
+traits and single-budget timeout model (async-core D4), and on
+core-model's wire structures and CTAP2.1 §8.2 status table. The library
+is RP-agnostic: the caller supplies `clientDataHash` and consumes the
+raw assertion; clientDataJSON construction and origin semantics are the
+caller's responsibility (WebAuthn L2 §7.2). Since the add-client-pin
+change (v2), the ceremony additionally performs the CTAP2.1 §6.5.5
+clientPIN/pinUvAuth acquisition flow when the caller supplies a
+PIN-provider handle, and reports the token-backed UV posture in the
+outcome.
+
+## Preamble notes: error-diagnostics
+
+Cross-cutting contract for the library's error surface: the ceremony
+ten-variant taxonomy is the single public error surface; every typed
+error carries structured, actionable context (device descriptor,
+phase, elapsed budget); operator-facing failures carry remediation
+guidance grounded in docs/transport-hid.md and docs/transport-pcsc.md;
+errors implement `Display` for humans and expose structured fields for
+programs; and no error ever contains secrets, credential material, or
+PIN data. Builds on ceremony's error taxonomy and candidate
+descriptors, async-core's D4 single-budget timeout model (phase-naming
+`Timeout`), core-model's CTAP2.1 §8.2 typed status values, and the
+transport specs' typed-cause mappings (CTAPHID_ERROR per CTAP2.1
+§11.2.9.1.6; PC/SC Part 3 codes and ISO 7816-4 status words per
+transport-pcsc). Since the add-client-pin change (v2) the ceremony
+taxonomy carries the typed PIN failures and the no-secrets rule
+explicitly covers PIN material and derived key material.
+
+## Preamble notes: transport-soft
+
+A software CTAP2 authenticator running the same
+[`Transport`](#)/[`Device`](#) traits as the hardware transports: the
+CI harness for client ceremony code. Since the add-client-pin change
+(v2) the token models the authenticator side of the CTAP2.1 §6.5.5
+clientPIN flow — PIN state, retry counters, key agreement, and
+encrypted pinUvAuthToken issuance — so the full acquisition path is
+provable in CI without hardware, under the same error-injection
+discipline as the rest of the harness.
