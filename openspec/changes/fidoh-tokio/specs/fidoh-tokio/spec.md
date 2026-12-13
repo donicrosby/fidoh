@@ -1,5 +1,7 @@
 # fidoh-tokio Specification
 
+## Purpose
+
 The tokio runtime adapter for fidoh: the `Sleep` factory implementation
 and the `spawn_blocking` bridge that keeps blocking transport syscalls
 off the async executor. This change crystallizes the requirements
@@ -34,19 +36,12 @@ sleeps.
 
 ### Requirement: Blocking transport calls are bridged via spawn_blocking with budget-sliced abort paths
 
-Every blocking operation issued through the adapter SHALL run on
-`tokio::task::spawn_blocking` — never inline on an executor worker and
-never on an adapter-owned dedicated thread. The adapter SHALL grant the
-operation a slice of `min(max_slice, remaining budget)` from the shared
-`Deadline` **before** spawning the blocking task (grant-before-issue),
-and SHALL pass the granted slice and phase to the blocking closure so a
-detached thread (future dropped by the caller) exits at the slice edge
-with typed `Error::Timeout` (async-core OQ-3 abort path). The adapter
-SHALL NOT run a second async-side timer against the bridged operation:
-the grant already debited the budget, and a second timer would
-double-charge it. A panic inside the blocking closure SHALL propagate
-to the awaiting caller as a typed `Error::Transport` (kind `"tokio"`)
-and SHALL NOT poison shared state.
+The adapter SHALL grant the operation a slice of
+`min(max_slice, remaining budget)` from the shared `Deadline`
+**before** spawning the blocking task (grant-before-issue), and SHALL
+pass the granted slice and phase to the blocking closure so a detached
+thread (future dropped by the caller) exits at the slice edge with typed
+`Error::Timeout` (async-core OQ-3 abort path).
 
 #### Scenario: Blocking HID read does not stall the executor
 
@@ -54,12 +49,14 @@ and SHALL NOT poison shared state.
   long blocking read through the bridge
 - **THEN** the read executes on the blocking pool and the executor's
   worker threads stay responsive for the duration
+- **THEN** Every blocking operation issued through the adapter SHALL run on `tokio::task::spawn_blocking` — never inline on an executor worker and never on an adapter-owned dedicated thread.
 
 #### Scenario: Blocking side observes slice expiry as typed timeout
 
 - **WHEN** the granted slice expires while the blocking closure runs
 - **THEN** the closure observes expiry at the slice edge and the
   operation surfaces `Error::Timeout` naming the granted phase
+
 
 #### Scenario: Budget exhaustion fires before spawn
 
@@ -73,12 +70,14 @@ and SHALL NOT poison shared state.
 - **WHEN** the caller drops the future while its blocking task runs
 - **THEN** the blocking task continues to the slice edge and exits
   there, and the async side charges no additional budget
+- **THEN** The adapter SHALL NOT run a second async-side timer against the bridged operation: the grant already debited the budget, and a second timer would double-charge it.
 
 #### Scenario: Panic in the blocking bridge propagates typed
 
 - **WHEN** the blocking closure panics
 - **THEN** the awaiting caller receives a typed transport error and the
   adapter (device, budget) remains reusable
+- **THEN** A panic inside the blocking closure SHALL propagate to the awaiting caller as a typed `Error::Transport` (kind `"tokio"`) and SHALL NOT poison shared state.
 
 ### Requirement: Only fidoh-tokio names tokio
 
@@ -87,9 +86,7 @@ name tokio as a dependency (async-core D2). Its library dependency set
 SHALL be exactly `fidoh-core` and `tokio` with default features off,
 features `rt` and `time` only. Test-only capabilities (`macros`,
 `rt-multi-thread`, `sync`, `test-util`) and the `fidoh-transport-soft`
-CI-harness edge SHALL appear only under `[dev-dependencies]`. No other
-workspace crate SHALL carry a tokio or other-executor
-(`async-std`, `smol`) dependency edge.
+CI-harness edge SHALL appear only under `[dev-dependencies]`.
 
 #### Scenario: Dependency audit
 
@@ -97,6 +94,7 @@ workspace crate SHALL carry a tokio or other-executor
 - **THEN** the only tokio dependency edge belongs to `fidoh-tokio`, no
   workspace package depends on `async-std` or `smol`, and no transport
   crate depends on any adapter
+- **THEN** No other workspace crate SHALL carry a tokio or other-executor (`async-std`, `smol`) dependency edge.
 
 #### Scenario: Adapter drives the full ceremony through the CI harness
 
