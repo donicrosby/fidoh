@@ -1,5 +1,7 @@
 # error-diagnostics Specification
 
+## Purpose
+
 Cross-cutting contract for the library's error surface: the ceremony
 ten-variant taxonomy is the single public error surface; every typed
 error carries structured, actionable context (device descriptor,
@@ -22,14 +24,7 @@ The library SHALL expose exactly one public error taxonomy: the
 ceremony's ten typed variants — `NoDevice`, `AmbiguousDevice`,
 `UserActionTimeout`, `UserCancelled`, `NoCredentials`, `UpRejected`,
 `CredentialMismatch`, `Timeout`, `Transport`, `Ctap` (ceremony error
-taxonomy requirement). Transport and core layers SHALL map every
-failure into this surface: a raw OS errno, PC/SC return code (PC/SC
-Part 3), ISO 7816-4 status word, or CTAPHID_ERROR code (CTAP2.1
-§11.2.9.1.6) MUST NOT surface to the caller without a typed wrapper
-carrying it as structured cause data (inside `Transport` or inside the
-per-transport causes of `NoDevice`); a CTAP2 status byte MUST surface
-only via the typed variants of ceremony's CTAP2.1 §8.2 mapping, with
-`Ctap(status)` carrying core-model's typed status value. No failure
+taxonomy requirement). No failure
 SHALL surface as a string, an untyped error, an integer code alone,
 or a panic (stack invariant: typed errors everywhere).
 
@@ -43,6 +38,14 @@ or a panic (stack invariant: typed errors everywhere).
   error with the `no-service` cause carrying the raw code as
   structured data — never the bare integer 0x8010001D as the error
   itself
+- **THEN** Transport and core layers SHALL map every failure into this
+  surface: a raw OS errno, PC/SC return code (PC/SC Part 3), ISO 7816-4
+  status word, or CTAPHID_ERROR code (CTAP2.1 §11.2.9.1.6) MUST NOT
+  surface to the caller without a typed wrapper carrying it as
+  structured cause data (inside `Transport` or inside the per-transport
+  causes of `NoDevice`); a CTAP2 status byte MUST surface only via the
+  typed variants of ceremony's CTAP2.1 §8.2 mapping, with `Ctap(status)`
+  carrying core-model's typed status value.
 
 #### Scenario: CTAP status byte surfaces only through the typed mapping (CI: transport-soft status knob)
 
@@ -54,16 +57,7 @@ or a panic (stack invariant: typed errors everywhere).
 
 ### Requirement: Every typed error carries actionable structured context
 
-Every typed error SHALL carry, as structured fields accessible without
-parsing message text: (a) a device descriptor whenever a device is
-implicated — transport kind, the transport's device identifier
-(path/handle), human-readable metadata, and the AAGUID when the
-mandatory getInfo probe (CTAP2.1 §6.4, ceremony) ran; (b) the ceremony
-phase in which the failure occurred (discovery, selection, connect,
-probe, getAssertion, user-presence, getNextAssertion — the same phase
-vocabulary async-core D4 requires `Timeout` to name); and (c) the
-elapsed time and original budget whenever a deadline is involved, so
-`Timeout` carries "elapsed vs. budget" as data. Error construction
+Error construction
 SHALL be non-blocking: building the error value or its diagnostic
 string MUST NOT perform I/O (no udev probing, no pcscd queries, no
 device traffic at error time).
@@ -75,6 +69,16 @@ device traffic at error time).
 - **THEN** the `Error::Timeout` value exposes the phase field naming
   user-presence, the elapsed duration, and the 30 s budget as structured fields,
   without the caller parsing the Display string
+- **THEN** Every typed error SHALL carry, as structured fields accessible
+  without parsing message text: (a) a device descriptor whenever a device is
+  implicated — transport kind, the transport's device identifier
+  (path/handle), human-readable metadata, and the AAGUID when the
+  mandatory getInfo probe (CTAP2.1 §6.4, ceremony) ran; (b) the ceremony
+  phase in which the failure occurred (discovery, selection, connect,
+  probe, getAssertion, user-presence, getNextAssertion — the same phase
+  vocabulary async-core D4 requires `Timeout` to name); and (c) the
+  elapsed time and original budget whenever a deadline is involved, so
+  `Timeout` carries "elapsed vs. budget" as data.
 
 #### Scenario: Transport error carries the device descriptor
 
@@ -94,18 +98,9 @@ device traffic at error time).
 
 ### Requirement: Diagnostics for NoDevice, AmbiguousDevice, and channel-open failures
 
-`NoDevice`, `AmbiguousDevice`, and channel-open failures (hidraw open, CTAPHID INIT per
-CTAP2.1 §11.2, APDU SELECT per CTAP2.1 §11.3.3) SHOULD carry
-actionable remediation guidance in their diagnostic message, phrased
-against the failing cause: a Linux hidraw permission failure SHALL
-name the udev remediation paths — the uaccess tag and the plugdev-style
-group rule — and point at docs/transport-hid.md; a PC/SC failure SHALL
-name the pcscd running-state check (`systemctl status pcscd`) and the
-reader-driver visibility check (`pcsc_scan`), and point at
-docs/transport-pcsc.md. The library SHALL provide the diagnostic
-string; rendering (printing, coloring, logging, localization) SHALL
-be the caller's responsibility — the library never writes to
-stdout/stderr itself.
+The library SHALL provide the diagnostic string; rendering (printing,
+coloring, logging, localization) SHALL be the caller's responsibility —
+the library never writes to stdout/stderr itself.
 
 #### Scenario: AmbiguousDevice carries a remediation hint
 
@@ -114,6 +109,15 @@ stdout/stderr itself.
 - **THEN** the `AmbiguousDevice` diagnostic message lists the candidates
   AND carries remediation guidance ("unplug the extra authenticator, or
   pass an explicit selection policy")
+- **THEN** `NoDevice`, `AmbiguousDevice`, and channel-open failures (hidraw open,
+  CTAPHID INIT per CTAP2.1 §11.2, APDU SELECT per CTAP2.1 §11.3.3) SHOULD carry
+  actionable remediation guidance in their diagnostic message, phrased
+  against the failing cause: a Linux hidraw permission failure SHALL
+  name the udev remediation paths — the uaccess tag and the plugdev-style
+  group rule — and point at docs/transport-hid.md; a PC/SC failure SHALL
+  name the pcscd running-state check (`systemctl status pcscd`) and the
+  reader-driver visibility check (`pcsc_scan`), and point at
+  docs/transport-pcsc.md.
 
 #### Scenario: hidraw permission failure names the udev fix (CI: transport-soft or injected open failure)
 
@@ -155,14 +159,11 @@ violation.
 
 Error values, their `Display` strings, their diagnostic guidance, and
 their structured fields MUST NOT contain secrets, credential material,
-or PIN data — ever. This prohibition covers: PINs and any PIN-derived
-material; pinUvAuthToken values and pinUvAuthParam bytes; full
-credential IDs and private key material; signature bytes; and
-clientDataHash contents beyond non-sensitive metadata (e.g. its
-length). Identifying fields in errors (e.g. `CredentialMismatch`
-naming the mismatch per ceremony OQ-3(b)) SHALL use only safely
-truncated, non-sensitive identifiers. This holds for every error path
-including debug formatting intended for logs and bug reports.
+or PIN data — ever. Identifying fields in errors (e.g.
+`CredentialMismatch` naming the mismatch per ceremony OQ-3(b)) SHALL
+use only safely truncated, non-sensitive identifiers. This holds for
+every error path including debug formatting intended for logs and bug
+reports.
 
 #### Scenario: CredentialMismatch truncates the credential id (CI: transport-soft wrong-credential-id knob)
 
@@ -179,22 +180,21 @@ including debug formatting intended for logs and bug reports.
 - **THEN** neither the error value nor its Display string contains the
   caller-supplied pinUvAuthParam bytes, any pinUvAuthToken material,
   or anything from which a PIN could be derived
+- **THEN** This prohibition covers: PINs and any PIN-derived material;
+  pinUvAuthToken values and pinUvAuthParam bytes; full credential IDs
+  and private key material; signature bytes; and clientDataHash
+  contents beyond non-sensitive metadata (e.g. its length).
 
 ### Requirement: docs/errors.md is the operator-facing error reference
 
 The repository SHALL carry `docs/errors.md` documenting every variant
 of the taxonomy with: its meaning, likely causes, operator
 remediation, and a link to the relevant transport doc
-(docs/transport-hid.md or docs/transport-pcsc.md). It SHALL include
-copy-paste udev rule snippets for both the uaccess and plugdev
-variants (grounded in docs/transport-hid.md's Linux permissions
-section), the pcscd diagnostic commands (`systemctl status pcscd`,
-`pcsc_scan`), and guidance for distinguishing device contention
-(another client holding the authenticator) from missing permissions.
-Guidance text in docs/errors.md SHALL be grounded in the transport
-docs and public Linux udev/pcsc-lite documentation; where a
-remediation claim cannot be so grounded it SHALL be flagged rather
-than invented (cleanroom rule).
+(docs/transport-hid.md or docs/transport-pcsc.md). Guidance text in
+docs/errors.md SHALL be grounded in the transport docs and public
+Linux udev/pcsc-lite documentation; where a remediation claim cannot
+be so grounded it SHALL be flagged rather than invented (cleanroom
+rule).
 
 #### Scenario: Operator resolves a permission failure from docs alone
 
@@ -204,6 +204,12 @@ than invented (cleanroom rule).
   copy-paste uaccess and plugdev udev rules, the verification commands
   (`ls -l`, `getfacl`), and the link to docs/transport-hid.md —
   sufficient to fix the permission without reading library source
+- **THEN** It SHALL include copy-paste udev rule snippets for both the
+  uaccess and plugdev variants (grounded in docs/transport-hid.md's
+  Linux permissions section), the pcscd diagnostic commands
+  (`systemctl status pcscd`, `pcsc_scan`), and guidance for
+  distinguishing device contention (another client holding the
+  authenticator) from missing permissions.
 
 #### Scenario: Operator distinguishes contention from permissions
 
