@@ -1,5 +1,7 @@
 # Spec delta: testing-strategy
 
+## Purpose
+
 This change ADDS the new capability `testing-strategy`: the verification
 strategy for the fidoh client library — the three-tier test pyramid, the
 mandatory soft-token CI scenario matrix, opt-in hardware test tiers,
@@ -15,13 +17,6 @@ requirements are verified.
 
 ### Requirement: Three-tier test pyramid
 
-The library's tests SHALL be organized into three tiers with strictly
-increasing environment requirements: **T1 unit tests** covering pure
-CBOR/model logic per core-model (canonical encoding, strict decoding, wire
-structures, the CTAP2.1 §8.2 status table) with no I/O and no async runtime;
-**T2 soft-token integration tests** running the full client ceremony
-(discovery → selection → getInfo probe → getAssertion → drain) against
-transport-soft; and **T3 hardware tests** against physical authenticators.
 T1 and T2 SHALL run by default in `cargo test` and in CI on every commit; T2
 SHALL pass on a hosted CI runner with no hardware, no root privileges, and
 no udev configuration. T3 SHALL be excluded from default builds and default
@@ -34,6 +29,14 @@ gate, per design OQ-1).
   devices, no root, and no udev rules
 - **THEN** all T1 and T2 tests run and pass, and no T3 hardware test is
   compiled or executed
+- **THEN** The library's tests SHALL be organized into three tiers with
+  strictly increasing environment requirements: **T1 unit tests** covering
+  pure CBOR/model logic per core-model (canonical encoding, strict decoding,
+  wire structures, the CTAP2.1 §8.2 status table) with no I/O and no async
+  runtime; **T2 soft-token integration tests** running the full client
+  ceremony (discovery → selection → getInfo probe → getAssertion → drain)
+  against transport-soft; and **T3 hardware tests** against physical
+  authenticators.
 
 #### Scenario: Hardware tests never run by default
 
@@ -43,11 +46,25 @@ gate, per design OQ-1).
 
 ### Requirement: Mandatory soft-token CI failure-path matrix
 
-T2 SHALL include, at minimum, one passing test per scenario below, each
-driven by transport-soft configuration knobs (transport-soft requirement:
-error-injection knobs). This matrix is the CI contract for the ceremony
-error taxonomy: an implementation without all of these scenarios covered is
-not CI-complete.
+Every wait-bearing scenario (M1, M2) SHALL be bounded by the single
+caller-supplied ceremony budget per the ceremony spec's single-budget model;
+budget expiry SHALL surface as `Error::Timeout` naming the expired phase,
+and no scenario SHALL rely on any wait beyond the delay knob's hard cap of
+deadline + 60 s.
+
+#### Scenario: Every mapped status code produces its typed error in CI
+
+- **WHEN** the T2 suite runs with the soft token configured (knob (a)) to
+  inject each of 0x2E, 0x22, 0x2F, 0x2D, 0x27, 0x3B, 0x33, 0x34, 0x36, 0x37,
+  and 0x3C (CTAP2.1 §8.2) in turn
+- **THEN** each injection produces exactly the typed ceremony error the
+  ceremony spec's status-handling requirement assigns to that code, and no
+  injection surfaces as an untyped error, string, or panic
+- **THEN** T2 SHALL include, at minimum, one passing test per scenario below,
+  each driven by transport-soft configuration knobs (transport-soft
+  requirement: error-injection knobs).
+- **THEN** This matrix is the CI contract for the ceremony error taxonomy: an
+  implementation without all of these scenarios covered is not CI-complete.
 
 | # | Scenario | Knob / setup | Expected typed outcome |
 |---|---|---|---|
@@ -69,21 +86,6 @@ not CI-complete.
 | M16 | Ambiguous device | two soft-token instances registered, default `Fail` selection policy | `Error::AmbiguousDevice` listing both candidate descriptors; `connect` never called |
 | M17 | No device | zero transports registered | `Error::NoDevice` carrying per-transport diagnostics |
 
-Every wait-bearing scenario (M1, M2) SHALL be bounded by the single
-caller-supplied ceremony budget per the ceremony spec's single-budget model;
-budget expiry SHALL surface as `Error::Timeout` naming the expired phase,
-and no scenario SHALL rely on any wait beyond the delay knob's hard cap of
-deadline + 60 s.
-
-#### Scenario: Every mapped status code produces its typed error in CI
-
-- **WHEN** the T2 suite runs with the soft token configured (knob (a)) to
-  inject each of 0x2E, 0x22, 0x2F, 0x2D, 0x27, 0x3B, 0x33, 0x34, 0x36, 0x37,
-  and 0x3C (CTAP2.1 §8.2) in turn
-- **THEN** each injection produces exactly the typed ceremony error the
-  ceremony spec's status-handling requirement assigns to that code, and no
-  injection surfaces as an untyped error, string, or panic
-
 #### Scenario: Delay beyond deadline yields typed Timeout within bounded time
 
 - **WHEN** the soft token is configured with a response delay exceeding the
@@ -103,18 +105,13 @@ deadline + 60 s.
 
 ### Requirement: Hardware test tiers and gating
 
-T3 hardware tests SHALL be organized as a two-dimensional matrix over device
-classes and behaviors: device classes {pre-5.8 YubiKey over CTAPHID, 5.8+
-YubiKey over CTAPHID, 5.8+ YubiKey over USB CCID (FIDO-over-CCID, CTAP 2.x
-over ISO 7816 APDUs), NFC via PC/SC (CTAP2.1 §11.3, ISO 14443)} × behaviors
-{UP-required getAssertion, wrong-allowCredential getAssertion}. Each matrix
-row SHALL have a corresponding section in the `docs/testing.md` manual
-runbook specifying setup steps, the expected typed outcome, and observable
-LED/touch cues. T3 SHALL be gated behind a cargo feature or environment gate
-(per design OQ-1) and SHALL NOT run in default CI or default `cargo test`.
-Every hardware wait SHALL be bounded by the caller-supplied ceremony
-deadline; a test not observing its expected outcome within the deadline
-SHALL fail rather than hang.
+Each matrix row SHALL have a corresponding section in the `docs/testing.md`
+manual runbook specifying setup steps, the expected typed outcome, and
+observable LED/touch cues. T3 SHALL be gated behind a cargo feature or
+environment gate (per design OQ-1) and SHALL NOT run in default CI or
+default `cargo test`. Every hardware wait SHALL be bounded by the
+caller-supplied ceremony deadline; a test not observing its expected outcome
+within the deadline SHALL fail rather than hang.
 
 #### Scenario: Hardware tests require explicit opt-in
 
@@ -131,6 +128,12 @@ SHALL fail rather than hang.
   typed ceremony outcome (e.g. `Error::NoCredentials` for
   wrong-allowCredential), and the LED/touch cue the operator should observe,
   and the ceremony deadline bound for any touch wait is named
+- **THEN** T3 hardware tests SHALL be organized as a two-dimensional matrix
+  over device classes and behaviors: device classes {pre-5.8 YubiKey over
+  CTAPHID, 5.8+ YubiKey over CTAPHID, 5.8+ YubiKey over USB CCID
+  (FIDO-over-CCID, CTAP 2.x over ISO 7816 APDUs), NFC via PC/SC (CTAP2.1
+  §11.3, ISO 14443)} × behaviors {UP-required getAssertion,
+  wrong-allowCredential getAssertion}.
 
 ### Requirement: Conformance vector provenance
 
@@ -141,11 +144,7 @@ examples), used as ground truth for canonical-CBOR encode/decode round
 trips; and (b) **constructed** — generated from transport-soft snapshots
 under the deterministic seeded RNG (transport-soft requirement:
 deterministic fixtures) and labeled constructed per the config.yaml docs
-rule. Vectors SHALL NOT be captured from third-party authenticators
-(cleanroom rules). Every committed constructed vector set SHALL be
-regenerable in CI: re-running the fixed generation script SHALL reproduce
-the committed bytes identically, and CI SHALL assert this regeneration is
-clean.
+rule.
 
 #### Scenario: Spec-derived vectors round-trip the canonical encoder
 
@@ -162,6 +161,11 @@ clean.
   script
 - **THEN** the vectors are labeled constructed (never captured), and the
   regenerated output is byte-identical to the committed fixtures
+- **THEN** Vectors SHALL NOT be captured from third-party authenticators
+  (cleanroom rules).
+- **THEN** Every committed constructed vector set SHALL be regenerable in
+  CI: re-running the fixed generation script SHALL reproduce the committed
+  bytes identically, and CI SHALL assert this regeneration is clean.
 
 ### Requirement: MSRV and lint CI gates
 
@@ -172,15 +176,6 @@ additionally gate on `cargo clippy` with zero warnings (warnings denied)
 and `cargo fmt --check`. A failure of any of the four gates (MSRV
 build+test, stable build+test, clippy, fmt) SHALL fail the commit.
 
-CI SHALL run cargo with `--locked` so the committed `Cargo.lock` is
-authoritative. The committed lockfile SHALL remain resolvable by the
-MSRV cargo: while the workspace MSRV is below the cargo version that
-stabilized an edition (e.g. edition2024 needs cargo ≥ 1.85), no
-transitive dependency may be pinned at a release requiring that
-edition; maintaining such pins (precise-version downgrades in
-`Cargo.lock`) is part of the MSRV gate, and a dependency bump that
-breaks 1.75 resolvability SHALL fail the commit.
-
 #### Scenario: MSRV-incompatible transitive pin fails the gate
 
 - **WHEN** a dependency update introduces a lockfile entry the MSRV
@@ -189,6 +184,15 @@ breaks 1.75 resolvability SHALL fail the commit.
 - **THEN** the MSRV job fails at resolve/parse time, blocking the
   commit, and the remedy is pinning the newest MSRV-compatible
   release in the lockfile
+- **THEN** CI SHALL run cargo with `--locked` so the committed `Cargo.lock`
+  is authoritative.
+- **THEN** The committed lockfile SHALL remain resolvable by the MSRV
+  cargo: while the workspace MSRV is below the cargo version that
+  stabilized an edition (e.g. edition2024 needs cargo ≥ 1.85), no
+  transitive dependency may be pinned at a release requiring that
+  edition; maintaining such pins (precise-version downgrades in
+  `Cargo.lock`) is part of the MSRV gate, and a dependency bump that
+  breaks 1.75 resolvability SHALL fail the commit.
 
 #### Scenario: MSRV gate catches a too-new language feature
 
@@ -207,15 +211,10 @@ breaks 1.75 resolvability SHALL fail the commit.
 
 The implementation phase SHALL provide a coverage-guided fuzz target for the
 CBOR decoder (cargo-fuzz/libFuzzer or an equivalent), exercising decode of
-arbitrary byte strings against core-model's strictness policy. Rationale:
-the decoder parses fully attacker-controlled bytes arriving from a USB or
-NFC device the host does not trust; panics, unbounded allocation, or
-non-terminating parses there are reachable from hardware and are security
-defects. The fuzz target SHALL run as a short time-boxed smoke run in CI
-(per design OQ-2) with a committed seed corpus; longer campaign fuzzing MAY
-run outside CI. The fuzz target SHALL assert: no panic, no abort, and every
-input either decodes to a value that re-encodes canonically or is rejected
-with a typed decode error.
+arbitrary byte strings against core-model's strictness policy. The fuzz
+target SHALL assert: no panic, no abort, and every input either decodes to
+a value that re-encodes canonically or is rejected with a typed decode
+error.
 
 #### Scenario: Fuzz smoke run gates CI
 
@@ -223,6 +222,9 @@ with a typed decode error.
   time-boxed duration over the committed corpus plus generated inputs
 - **THEN** any panic, abort, or non-terminating parse fails CI, and clean
   runs complete within the time box
+- **THEN** The fuzz target SHALL run as a short time-boxed smoke run in CI
+  (per design OQ-2) with a committed seed corpus; longer campaign fuzzing
+  MAY run outside CI.
 
 #### Scenario: Decoder never panics on adversarial input
 
@@ -231,3 +233,7 @@ with a typed decode error.
 - **THEN** each input produces either a decoded value whose canonical
   re-encoding round-trips, or a typed decode error per core-model's decode
   strictness policy — never a panic or unbounded allocation
+- **THEN** Rationale: the decoder parses fully attacker-controlled bytes
+  arriving from a USB or NFC device the host does not trust; panics,
+  unbounded allocation, or non-terminating parses there are reachable from
+  hardware and are security defects.
