@@ -1,6 +1,6 @@
 # error-diagnostics Specification
 
-## MODIFIED Requirements
+## ADDED Requirements
 
 ### Requirement: No secrets in error messages or debug output
 
@@ -30,6 +30,33 @@ treatment (first 8 bytes + total length).
 - **THEN** the shared secret and PIN buffers are zeroized on drop, and
   no public `Debug`/`Display` path can print them (length-only
   rendering is enforced by tests)
+
+### Requirement: Errors implement std::error::Error under the std feature
+
+On builds with the `std` feature enabled (default-off; `fidoh-core`
+itself stays `no_std`), every public error type of the taxonomy
+(`CeremonyError`, `Error`, `DecodeError`, `EncodeError`,
+`TransportError`) SHALL implement `std::error::Error` in addition to
+`Display`, so `Box<dyn std::error::Error>` / `anyhow` consumers can
+propagate them without per-crate wrappers.
+
+#### Scenario: Anyhow-style consumers propagate typed errors (CI: std-feature test)
+
+- **WHEN** a test with the `std` feature enabled returns a
+  `CeremonyError` through `Box<dyn std::error::Error>` and formats it
+- **THEN** the boxed error displays exactly as the direct Display text
+  and compiles without any new dependency in fidoh-core
+
+#### Scenario: no_std build stays clean
+
+- **WHEN** `fidoh-core` builds with default features (no std)
+- **THEN** no `std::error::Error` impl is compiled and the crate
+  remains `#![no_std]` with its dependency set unchanged
+- **THEN** The implementation SHALL be feature-gated so the default and no_std
+  builds are byte-identical in surface, and SHALL NOT pull thiserror or any
+  new dependency into the core crate.
+
+## MODIFIED Requirements
 
 ### Requirement: Single library error surface is the ceremony taxonomy
 
@@ -78,28 +105,3 @@ alone, or a panic (stack invariant: typed errors everywhere).
   failures `IncorrectPin` (carrying the remaining-retry count when the
   authenticator offered it), `PinBlocked`, `PinAuthBlocked`, `PinNotSet`,
   `PinRequired`, `PinProviderFailed`, and `PinTooLong`.
-
-### Requirement: Errors implement std::error::Error under the std feature
-
-On builds with the `std` feature enabled (default-off; `fidoh-core`
-itself stays `no_std`), every public error type of the taxonomy
-(`CeremonyError`, `Error`, `DecodeError`, `EncodeError`,
-`TransportError`) SHALL implement `std::error::Error` in addition to
-`Display`, so `Box<dyn std::error::Error>` / `anyhow` consumers can
-propagate them without per-crate wrappers.
-
-#### Scenario: Anyhow-style consumers propagate typed errors (CI: std-feature test)
-
-- **WHEN** a test with the `std` feature enabled returns a
-  `CeremonyError` through `Box<dyn std::error::Error>` and formats it
-- **THEN** the boxed error displays exactly as the direct Display text
-  and compiles without any new dependency in fidoh-core
-
-#### Scenario: no_std build stays clean
-
-- **WHEN** `fidoh-core` builds with default features (no std)
-- **THEN** no `std::error::Error` impl is compiled and the crate
-  remains `#![no_std]` with its dependency set unchanged
-- **THEN** The implementation SHALL be feature-gated so the default and no_std
-  builds are byte-identical in surface, and SHALL NOT pull thiserror or any
-  new dependency into the core crate.

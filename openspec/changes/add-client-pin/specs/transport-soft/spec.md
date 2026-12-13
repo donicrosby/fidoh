@@ -34,6 +34,21 @@ clientPIN feature set under harness configuration:
   unless the harness configures the PIN feature, so every pre-existing
   scenario continues to hold byte-for-byte.
 
+#### Scenario: Default getInfo response
+
+- **WHEN** the client issues authenticatorGetInfo against a default-configured
+  soft token
+- **THEN** the response contains the pinned AAGUID, versions list including
+  exactly `FIDO_2_0` and `FIDO_2_1` (U2F_V2 excluded), and options
+  `{rk: true, up: true, uv: <current UV mode capability>}`
+
+#### Scenario: Pinned AAGUID is stable
+
+- **WHEN** two separate soft-token instances are created with default
+  configuration and each is queried with authenticatorGetInfo
+- **THEN** both return the identical AAGUID value documented in
+  docs/transport-soft.md
+
 ## ADDED Requirements
 
 ### Requirement: clientPIN state machine
