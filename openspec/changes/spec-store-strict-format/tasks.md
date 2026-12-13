@@ -167,7 +167,7 @@ on 2.1** and they run in order, never in parallel.
 
 ## 4. CI validator pin (the last task)
 
-- [ ] 4.1 Move the install line in `.github/workflows/ci.yml` (the `openspec` job) from
+- [x] 4.1 Move the install line in `.github/workflows/ci.yml` (the `openspec` job) from
   `npm install -g @fission-ai/openspec@1.13.1` to `@fission-ai/openspec@2.3.0`, and
   compare the validator's output at both releases on the repaired tree (2.3.0 zero
   WARNING/ERROR; 1.13.1 all-passed/0-failed). Verify: the updated `ci.yml` names 2.3.0 and
